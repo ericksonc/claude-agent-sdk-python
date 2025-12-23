@@ -1,3 +1,9 @@
+# Principles
+
+- **Public API boundary**: Only exports from `client.py`, `query.py`, and `types.py` are public API. Everything in `_internal/` is implementation detail and can change without notice.
+- **Type safety**: All public interfaces have complete type annotations. Run `mypy` before committing changes to `src/`.
+- **Transport abstraction**: The SDK communicates with Claude CLI via a transport layer (`_internal/transport/`). The design should remain transport-agnostic even though we currently only have subprocess.
+
 # Workflow
 
 ```bash
