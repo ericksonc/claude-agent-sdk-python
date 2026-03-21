@@ -262,10 +262,9 @@ class TestMessageParser:
         assert "Message missing 'type' field" in str(exc_info.value)
 
     def test_parse_unknown_message_type(self):
-        """Test that unknown message type raises MessageParseError."""
-        with pytest.raises(MessageParseError) as exc_info:
-            parse_message({"type": "unknown_type"})
-        assert "Unknown message type: unknown_type" in str(exc_info.value)
+        """Test that unknown message type returns None (forward-compatible)."""
+        result = parse_message({"type": "unknown_type"})
+        assert result is None
 
     def test_parse_user_message_missing_fields(self):
         """Test that user message with missing fields raises MessageParseError."""
@@ -293,7 +292,7 @@ class TestMessageParser:
 
     def test_message_parse_error_contains_data(self):
         """Test that MessageParseError contains the original data."""
-        data = {"type": "unknown", "some": "data"}
+        data = "not a dict"
         with pytest.raises(MessageParseError) as exc_info:
-            parse_message(data)
+            parse_message(data)  # type: ignore
         assert exc_info.value.data == data

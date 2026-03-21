@@ -75,14 +75,56 @@ class TestQueryFunction:
         """Test query with custom working directory."""
 
         async def _test():
+            import asyncio
+            import json
+
             with patch(
                 "claude_agent_sdk._internal.client.SubprocessCLITransport"
             ) as mock_transport_class:
                 mock_transport = AsyncMock()
                 mock_transport_class.return_value = mock_transport
 
-                # Mock the message stream
+                # Track written messages so read_messages can respond
+                written_messages: list[str] = []
+
+                async def capture_write(data: str) -> None:
+                    written_messages.append(data)
+
+                mock_transport.write = AsyncMock(side_effect=capture_write)
+
+                # Mock the message stream with initialize response support
                 async def mock_receive():
+                    # Wait for and respond to the initialize control request
+                    for _ in range(100):
+                        await asyncio.sleep(0.01)
+                        for msg_str in written_messages:
+                            try:
+                                msg = json.loads(msg_str.strip())
+                                if (
+                                    msg.get("type") == "control_request"
+                                    and msg.get("request", {}).get("subtype")
+                                    == "initialize"
+                                ):
+                                    yield {
+                                        "type": "control_response",
+                                        "response": {
+                                            "request_id": msg.get("request_id"),
+                                            "subtype": "success",
+                                            "commands": [],
+                                            "output_style": "default",
+                                        },
+                                    }
+                                    break
+                            except (
+                                json.JSONDecodeError,
+                                KeyError,
+                                AttributeError,
+                            ):
+                                pass
+                        else:
+                            continue
+                        break
+
                     yield {
                         "type": "assistant",
                         "message": {
@@ -106,7 +148,6 @@ class TestQueryFunction:
                 mock_transport.connect = AsyncMock()
                 mock_transport.close = AsyncMock()
                 mock_transport.end_input = AsyncMock()
-                mock_transport.write = AsyncMock()
                 mock_transport.is_ready = Mock(return_value=True)
 
                 options = ClaudeAgentOptions(cwd="/custom/path")

@@ -3,6 +3,8 @@
 These tests verify end-to-end functionality with mocked CLI responses.
 """
 
+import asyncio
+import json
 from unittest.mock import AsyncMock, Mock, patch
 
 import anyio
@@ -18,6 +20,59 @@ from claude_agent_sdk import (
 from claude_agent_sdk.types import ToolUseBlock
 
 
+def _make_mock_receive(written_messages, test_messages):
+    """Create a mock_receive generator that handles the initialize control request
+    protocol, then yields the given test_messages."""
+
+    async def mock_receive():
+        # Wait for initialize control request
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            for msg_str in written_messages:
+                try:
+                    msg = json.loads(msg_str.strip())
+                    if (
+                        msg.get("type") == "control_request"
+                        and msg.get("request", {}).get("subtype") == "initialize"
+                    ):
+                        yield {
+                            "type": "control_response",
+                            "response": {
+                                "request_id": msg.get("request_id"),
+                                "subtype": "success",
+                                "commands": [],
+                                "output_style": "default",
+                            },
+                        }
+                        break
+                except (json.JSONDecodeError, KeyError, AttributeError):
+                    pass
+            else:
+                continue
+            break
+
+        # Yield the actual test messages
+        for m in test_messages:
+            yield m
+
+    return mock_receive
+
+
+def _setup_mock_transport(mock_transport, test_messages):
+    """Set up a mock transport with initialize handling and the given test messages."""
+    written_messages = []
+
+    async def capture_write(data):
+        written_messages.append(data)
+
+    mock_transport.connect = AsyncMock()
+    mock_transport.close = AsyncMock()
+    mock_transport.end_input = AsyncMock()
+    mock_transport.write = AsyncMock(side_effect=capture_write)
+    mock_transport.is_ready = Mock(return_value=True)
+    mock_transport.read_messages = _make_mock_receive(written_messages, test_messages)
+
+
 class TestIntegration:
     """End-to-end integration tests."""
 
@@ -31,17 +86,16 @@ class TestIntegration:
                 mock_transport = AsyncMock()
                 mock_transport_class.return_value = mock_transport
 
-                # Mock the message stream
-                async def mock_receive():
-                    yield {
+                test_messages = [
+                    {
                         "type": "assistant",
                         "message": {
                             "role": "assistant",
                             "content": [{"type": "text", "text": "2 + 2 equals 4"}],
                             "model": "claude-opus-4-1-20250805",
                         },
-                    }
-                    yield {
+                    },
+                    {
                         "type": "result",
                         "subtype": "success",
                         "duration_ms": 1000,
@@ -50,14 +104,10 @@ class TestIntegration:
                         "num_turns": 1,
                         "session_id": "test-session",
                         "total_cost_usd": 0.001,
-                    }
+                    },
+                ]
 
-                mock_transport.read_messages = mock_receive
-                mock_transport.connect = AsyncMock()
-                mock_transport.close = AsyncMock()
-                mock_transport.end_input = AsyncMock()
-                mock_transport.write = AsyncMock()
-                mock_transport.is_ready = Mock(return_value=True)
+                _setup_mock_transport(mock_transport, test_messages)
 
                 # Run query
                 messages = []
@@ -89,9 +139,8 @@ class TestIntegration:
                 mock_transport = AsyncMock()
                 mock_transport_class.return_value = mock_transport
 
-                # Mock the message stream with tool use
-                async def mock_receive():
-                    yield {
+                test_messages = [
+                    {
                         "type": "assistant",
                         "message": {
                             "role": "assistant",
@@ -109,8 +158,8 @@ class TestIntegration:
                             ],
                             "model": "claude-opus-4-1-20250805",
                         },
-                    }
-                    yield {
+                    },
+                    {
                         "type": "result",
                         "subtype": "success",
                         "duration_ms": 1500,
@@ -119,14 +168,10 @@ class TestIntegration:
                         "num_turns": 1,
                         "session_id": "test-session-2",
                         "total_cost_usd": 0.002,
-                    }
+                    },
+                ]
 
-                mock_transport.read_messages = mock_receive
-                mock_transport.connect = AsyncMock()
-                mock_transport.close = AsyncMock()
-                mock_transport.end_input = AsyncMock()
-                mock_transport.write = AsyncMock()
-                mock_transport.is_ready = Mock(return_value=True)
+                _setup_mock_transport(mock_transport, test_messages)
 
                 # Run query with tools enabled
                 messages = []
@@ -175,9 +220,8 @@ class TestIntegration:
                 mock_transport = AsyncMock()
                 mock_transport_class.return_value = mock_transport
 
-                # Mock the message stream
-                async def mock_receive():
-                    yield {
+                test_messages = [
+                    {
                         "type": "assistant",
                         "message": {
                             "role": "assistant",
@@ -189,14 +233,10 @@ class TestIntegration:
                             ],
                             "model": "claude-opus-4-1-20250805",
                         },
-                    }
+                    },
+                ]
 
-                mock_transport.read_messages = mock_receive
-                mock_transport.connect = AsyncMock()
-                mock_transport.close = AsyncMock()
-                mock_transport.end_input = AsyncMock()
-                mock_transport.write = AsyncMock()
-                mock_transport.is_ready = Mock(return_value=True)
+                _setup_mock_transport(mock_transport, test_messages)
 
                 # Run query with continuation
                 messages = []
@@ -223,9 +263,8 @@ class TestIntegration:
                 mock_transport = AsyncMock()
                 mock_transport_class.return_value = mock_transport
 
-                # Mock the message stream that exceeds budget
-                async def mock_receive():
-                    yield {
+                test_messages = [
+                    {
                         "type": "assistant",
                         "message": {
                             "role": "assistant",
@@ -234,8 +273,8 @@ class TestIntegration:
                             ],
                             "model": "claude-opus-4-1-20250805",
                         },
-                    }
-                    yield {
+                    },
+                    {
                         "type": "result",
                         "subtype": "error_max_budget_usd",
                         "duration_ms": 500,
@@ -248,14 +287,10 @@ class TestIntegration:
                             "input_tokens": 100,
                             "output_tokens": 50,
                         },
-                    }
+                    },
+                ]
 
-                mock_transport.read_messages = mock_receive
-                mock_transport.connect = AsyncMock()
-                mock_transport.close = AsyncMock()
-                mock_transport.end_input = AsyncMock()
-                mock_transport.write = AsyncMock()
-                mock_transport.is_ready = Mock(return_value=True)
+                _setup_mock_transport(mock_transport, test_messages)
 
                 # Run query with very small budget
                 messages = []

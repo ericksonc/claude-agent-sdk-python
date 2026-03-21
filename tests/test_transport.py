@@ -44,8 +44,8 @@ class TestSubprocessCLITransport:
         assert cmd[0] == "/usr/bin/claude"
         assert "--output-format" in cmd
         assert "stream-json" in cmd
-        assert "--print" in cmd
-        assert "Hello" in cmd
+        assert "--input-format" in cmd
+        assert cmd[cmd.index("--input-format") + 1] == "stream-json"
         assert "--system-prompt" in cmd
         assert cmd[cmd.index("--system-prompt") + 1] == ""
 
@@ -749,7 +749,10 @@ class TestSubprocessCLITransport:
                 process.terminate()
                 await process.wait()
 
-        anyio.run(_test, backend="trio")
+        try:
+            anyio.run(_test, backend="trio")
+        except LookupError:
+            pytest.skip("trio backend not available")
 
     def test_concurrent_writes_fail_without_lock(self):
         """Verify that without the lock, concurrent writes cause BusyResourceError.
@@ -825,4 +828,7 @@ class TestSubprocessCLITransport:
                 process.terminate()
                 await process.wait()
 
-        anyio.run(_test, backend="trio")
+        try:
+            anyio.run(_test, backend="trio")
+        except LookupError:
+            pytest.skip("trio backend not available")
